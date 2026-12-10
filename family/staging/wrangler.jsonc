@@ -1,0 +1,16 @@
+{
+  "name": "moy-prikorm-family-test",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "vars": {
+    "OWNER_ID": "SET_TEST_OWNER_ID",
+    "APP_LINK": "https://t.me/SET_TEST_BOT_USERNAME"
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "moy-prikorm-family-test",
+    "database_id": "SET_TEST_D1_UUID"
+  }]
+}

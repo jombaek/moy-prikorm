@@ -1,0 +1,15 @@
+{
+  "name": "moy-prikorm-family",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "APP_ORIGIN": "https://jombaek.github.io",
+    "OWNER_ID": "481882080",
+    "APP_LINK": "https://t.me/moy_prikorm_bot"
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "moy-prikorm-family",
+    "database_id": "22553b5b-92a9-4834-ae1f-26ab2f474e19"
+  }]
+}
