@@ -68,8 +68,13 @@ async function handle(req,env) {
   const path=new URL(req.url).pathname;
   const acl=[owner,id,id];
   if (req.method==='GET' && path==='/diary') {
+    // The migration seed doubles as the snapshot identifier. Mutations replace it
+    // in the same D1 transaction as the data, including membership changes.
+    const since=new URL(req.url).searchParams.get('since');
+    const infoQuery=sql('SELECT member,seed FROM family WHERE id=1 AND owner=? AND (owner=? OR member=?)',...acl);
+    if(since && (await infoQuery.first())?.seed===since) return {unchanged:true};
     const [info,items]=await db.batch([
-      sql('SELECT member FROM family WHERE id=1 AND owner=? AND (owner=? OR member=?)',...acl),
+      infoQuery,
       sql('SELECT kind,item_key,value FROM items WHERE '+access+' ORDER BY rowid',...acl)
     ]);
     if (!info.results.length) {
@@ -78,7 +83,7 @@ async function handle(req,env) {
     }
     const diary=empty();
     for(const row of items.results) applyItem(diary,row.kind,row.item_key,JSON.parse(row.value));
-    return {diary,role:id===owner?'owner':'member',member:info.results[0].member};
+    return {diary,revision:info.results[0].seed,role:id===owner?'owner':'member',member:info.results[0].member};
   }
   if (req.method!=='POST') fail(404,'Неизвестная операция.');
   if(path==='/migrate') {
@@ -107,16 +112,16 @@ async function handle(req,env) {
   if(path==='/join') {
     const invite=(await payload(req,4096))?.invite??start;
     if(typeof invite!=='string' || !/^family_[0-9a-f]{32}$/.test(invite)) fail(403,'Откройте или вставьте ссылку-приглашение.');
-    const result=await sql(`UPDATE family SET member=?,invite_hash=NULL,invite_target=NULL,invite_until=NULL
+    const result=await sql(`UPDATE family SET member=?,seed=?,invite_hash=NULL,invite_target=NULL,invite_until=NULL
       WHERE id=1 AND owner=? AND member IS NULL AND invite_target=? AND invite_hash=? AND invite_until>unixepoch()`,
-      id,owner,id,await digest(invite)).run();
+      id,crypto.randomUUID(),owner,id,await digest(invite)).run();
     if(!result.meta.changes) fail(403,'Приглашение не подошло. Проверьте Telegram ID получателя и используйте последнюю ссылку владельца. Ссылка действует сутки.');
     return {ok:true};
   }
   if(path==='/invite'||path==='/revoke') {
     if(id!==owner) fail(403,'Доступно только владельцу.');
     if(path==='/revoke') {
-      const result=await sql('UPDATE family SET member=NULL,invite_target=NULL,invite_hash=NULL,invite_until=NULL WHERE owner=?',owner).run();
+      const result=await sql('UPDATE family SET seed=?,member=NULL,invite_target=NULL,invite_hash=NULL,invite_until=NULL WHERE owner=?',crypto.randomUUID(),owner).run();
       if(!result.meta.changes) fail(404,'Сначала создайте дневник.');
       return {ok:true};
     }
@@ -144,7 +149,8 @@ async function handle(req,env) {
       const args=[c.kind,c.key,JSON.stringify(c.before),...acl];
       statement=c.after===null?sql('DELETE FROM items'+where,...args):sql('UPDATE items SET value=?'+where,JSON.stringify(c.after),...args);
     }
-    if(!(await statement.run()).meta.changes) {
+    const [write]=await db.batch([statement,sql('UPDATE family SET seed=? WHERE id=1 AND '+access,crypto.randomUUID(),...acl)]);
+    if(!write.meta.changes) {
       // A committed request may be retried after its response was lost.
       const row=await sql(`SELECT (SELECT value FROM items WHERE kind=? AND item_key=?) AS value WHERE `+access,c.kind,c.key,...acl).first();
       if(!row) fail(403,'Нет доступа к семейному дневнику.');

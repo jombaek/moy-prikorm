@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+import {createContext,runInContext} from 'node:vm';
 import worker from './worker.mjs';
 
 // Exercise the actual Worker, signature checks and SQL against an isolated SQLite database.
@@ -81,4 +82,49 @@ test('Семейный дневник — два аккаунта, перено�
   assert.equal((await call(202,'/join',pasted)).status,200);
   assert.equal((await call(202,'/join',pasted)).status,403);
   assert.deepEqual((await call(202,'/diary')).diary,updated);
+});
+
+test('Открытый дневник владельца получает изменения участника без перезапуска',async()=>{
+  const env={BOT_TOKEN:token,OWNER_ID:'101',APP_ORIGIN:origin,APP_LINK:'https://t.me/test_bot',DB:database()};
+  const clientCode=readFileSync(new URL('../family-client.js',import.meta.url),'utf8');
+  function phone(id) {
+    const elements=new Map();
+    const document={hidden:false,addEventListener(){},querySelector(selector){
+      if(selector.includes('data-dirty')) return null;
+      if(!elements.has(selector)) elements.set(selector,{});
+      return elements.get(selector);
+    }};
+    let tick;
+    const context=createContext({document,AbortSignal,queueMicrotask,encodeURIComponent,
+      window:{FAMILY_API:origin,Telegram:{WebApp:{initData:sign(id)}},addEventListener(){}},
+      setInterval:(fn,ms)=>{assert.equal(ms,5000);tick=fn},fetch:(url,opts)=>
+        worker.fetch(new Request(url,{...opts,headers:{...opts.headers,Origin:origin}}),env)
+    });
+    const run=code=>runInContext(code,context);
+    run("let data={},tab='home';function render(){};function go(t){tab=t};function foodList(){};"+clientCode);
+    return {run,tick:()=>tick()};
+  }
+  const wife=phone(101),husband=phone(202);
+  await wife.run("familyRequest('/migrate',{profile:{name:'',birth:'',avatar:'🐻'},entries:[],foodState:{},favorites:[]})");
+  const {link}=await wife.run("familyRequest('/invite',{target:'202'})");
+  await husband.run("familyRequest('/join',{invite:"+JSON.stringify(new URL(link).searchParams.get('startapp'))+"})");
+  await Promise.all([wife.run('openFamily()'),husband.run('openFamily()')]);
+  const old=wife.run('family.revision');
+  assert.equal((await wife.run("familyRequest('/diary?since='+family.revision)")).unchanged,true);
+  const entry={id:'test',date:'2026-12-11',food:'Тыква',meal:'Обед'};
+  assert.equal(await husband.run("saveFamily("+JSON.stringify({kind:'entry',key:entry.id,before:null,after:entry})+")"),true);
+  await wife.tick();
+  assert.equal(wife.run('data.entries[0].id'),'test');
+  assert.notEqual(wife.run('family.revision'),old);
+  wife.run("tab='foods'");
+  assert.equal(await husband.run("saveFamily({kind:'food',key:'Груша',before:null,after:'done'})"),true);
+  await wife.tick();
+  assert.equal(wife.run("data.foodState['Груша']"),'done');
+  wife.run("tab='add'");
+  assert.equal(await husband.run("saveFamily({kind:'favorite',key:'1',before:null,after:1})"),true);
+  await wife.tick();
+  assert.equal(wife.run('data.favorites.length'),0);
+  wife.run("tab='home'");
+  await wife.tick();
+  assert.equal(wife.run('data.favorites[0]'),1);
 });
