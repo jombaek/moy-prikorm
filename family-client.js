@@ -72,8 +72,16 @@ function familyPanel() {
     controls+=btn('local','Открыть локальный дневник');
   } else {
     controls='<p class="sub">Открыт локальный дневник. Ваш Telegram ID: '+esc(window.Telegram.WebApp.initDataUnsafe?.user?.id||'')+'</p>';
-    controls+=family.role==='owner'?btn('migrate','Перенести этот дневник в семейный'):btn('open','Открыть семейный дневник');
-    if(window.Telegram.WebApp.initDataUnsafe?.start_param?.startsWith('family_')) controls+=btn('join','Принять приглашение');
+    if(family.role==='owner') controls+=btn('migrate','Перенести этот дневник в семейный');
+    else {
+      const start=new URLSearchParams(window.Telegram.WebApp.initData).get('start_param');
+      if(/^family_[0-9a-f]{32}$/.test(start||'')) {
+        controls+='<p>Вас пригласили в семейный дневник.</p>'+btn('join','Принять приглашение');
+      } else {
+        controls+='<label>Ссылка-приглашение<input id="familyInviteLink" type="text" inputmode="url" autocomplete="off" placeholder="Вставьте ссылку из Telegram"></label>'+btn('join','Принять приглашение');
+      }
+      controls+=btn('open','Открыть семейный дневник');
+    }
   }
   return '<article><h3>Семейный дневник</h3>'+controls+'</article>';
 }
@@ -90,7 +98,23 @@ async function familyAction(action) {
       if(!confirm(preview.join('\n')+'\n\nСоздать семейный дневник из этих данных? Локальная копия останется на устройстве.')) return;
       try {await familyRequest('/migrate',data)} catch(err) {if(err.status!==409) throw err}
     }
-    if(action==='join') await familyRequest('/join',{});
+    if(action==='join') {
+      const input=document.querySelector('#familyInviteLink');
+      let body={};
+      if(input) {
+        let token;
+        try {
+          const url=new URL(input.value.trim());
+          if(url.protocol==='https:' && url.hostname==='t.me') token=url.searchParams.get('startapp');
+        } catch {}
+        if(!/^family_[0-9a-f]{32}$/.test(token||'')) {
+          alert('Скопируйте полную ссылку-приглашение из сообщения и вставьте её в поле.');
+          return;
+        }
+        body={invite:token};
+      }
+      await familyRequest('/join',body);
+    }
     if(action==='invite') {
       const id=prompt('Введите числовой Telegram ID мужа. Он указан в его профиле приложения.');
       if(!id) return;

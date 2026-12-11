@@ -105,11 +105,12 @@ async function handle(req,env) {
     return {ok:true};
   }
   if(path==='/join') {
-    if(!/^family_[0-9a-f]{32}$/.test(start||'')) fail(403,'Откройте приглашение в Telegram.');
+    const invite=(await payload(req,4096))?.invite??start;
+    if(typeof invite!=='string' || !/^family_[0-9a-f]{32}$/.test(invite)) fail(403,'Откройте или вставьте ссылку-приглашение.');
     const result=await sql(`UPDATE family SET member=?,invite_hash=NULL,invite_target=NULL,invite_until=NULL
       WHERE id=1 AND owner=? AND member IS NULL AND invite_target=? AND invite_hash=? AND invite_until>unixepoch()`,
-      id,owner,id,await digest(start)).run();
-    if(!result.meta.changes) fail(403,'Приглашение недействительно для этого аккаунта.');
+      id,owner,id,await digest(invite)).run();
+    if(!result.meta.changes) fail(403,'Приглашение не подошло. Проверьте Telegram ID получателя и используйте последнюю ссылку владельца. Ссылка действует сутки.');
     return {ok:true};
   }
   if(path==='/invite'||path==='/revoke') {

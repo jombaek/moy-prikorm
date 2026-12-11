@@ -75,4 +75,10 @@ test('Семейный дневник — два аккаунта, перено�
   assert.equal((await call(202,'/change',add('revoked'))).status,403);
   assert.equal((await call(202,'/join',{},{start})).status,403);
   assert.equal((await call(101,'/diary')).diary.entries.length,3);
+  const second=await call(101,'/invite',{target:'202'});
+  const pasted={invite:new URL(second.link).searchParams.get('startapp')};
+  assert.equal((await call(303,'/join',pasted)).status,403);
+  assert.equal((await call(202,'/join',pasted)).status,200);
+  assert.equal((await call(202,'/join',pasted)).status,403);
+  assert.deepEqual((await call(202,'/diary')).diary,updated);
 });
