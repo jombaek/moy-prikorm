@@ -159,7 +159,7 @@ async function refreshFamily() {
     const result=await familyRequest('/diary'+query);
     if(gen!==family.generation || !family.active) return;
     showSyncIssue('');
-    if(result.unchanged || tab==='add' || document.querySelector('#profile[data-dirty]')) return;
+    if(result.unchanged || tab==='add' || tab==='customFood' || document.querySelector('#profile[data-dirty]')) return;
     useFamilyDiary(result);
     if(tab==='foods') foodList();
     else if(tab==='recipes') document.querySelector('#recipegrid').innerHTML=recipeCards();

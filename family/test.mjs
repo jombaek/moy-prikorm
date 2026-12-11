@@ -82,6 +82,10 @@ test('Семейный дневник — два аккаунта, перено�
   assert.equal((await call(202,'/join',pasted)).status,200);
   assert.equal((await call(202,'/join',pasted)).status,403);
   assert.deepEqual((await call(202,'/diary')).diary,updated);
+  const profile={...diary.profile,allergies:['Арахис'],customFoods:[{n:'Каша семьи',g:'Злаки',months:8}]};
+  assert.equal((await call(202,'/change',{kind:'profile',key:'profile',before:diary.profile,after:profile})).status,200);
+  assert.deepEqual((await call(101,'/diary')).diary.profile,profile);
+  assert.equal(globalThis.DiarySchema.validateBackup((await call(101,'/diary')).diary),'');
 });
 
 test('Открытый дневник владельца получает изменения участника без перезапуска',async()=>{
